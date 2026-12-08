@@ -144,6 +144,12 @@ def ensure_device_aware_kernel_dispatch() -> None:
     if getattr(hub_kernels, _PATCHED_FLAG, False):
         return
     original_factory = hub_kernels.use_kernel_func_from_hub_with_fallback
+    # transformers >= 5.26 wraps hub kernels in a `Func` nn.Module whose CUDA dispatch already
+    # resolves `kernels-community/fla` and `mamba-ssm` natively; re-wrapping breaks Triton dispatch.
+    probe = original_factory(_CAPTURE_PROBE, _CAPTURE_PROBE)(lambda: None)
+    if type(probe) is not types.FunctionType:
+        setattr(hub_kernels, _PATCHED_FLAG, True)
+        return
 
     def device_aware_factory(func_name, package, internal_path=None):
         _import_mapped_chain(func_name, package, internal_path)
@@ -154,6 +160,8 @@ def ensure_device_aware_kernel_dispatch() -> None:
             _warn_if_torch_captured(dispatched, torch_function, func_name, package)
 
             fixup = _CPU_FALLBACK_FIXUPS.get(func_name)
+            if fixup is None and type(dispatched) is not types.FunctionType:
+                return dispatched
 
             @functools.wraps(torch_function)
             def device_aware(*args, **kwargs):
@@ -164,6 +172,8 @@ def ensure_device_aware_kernel_dispatch() -> None:
                     return torch_function(*args, **kwargs)
                 return dispatched(*args, **kwargs)
 
+            if type(dispatched) is not types.FunctionType and hasattr(hub_kernels, "use_kernel_forward_from_hub"):
+                return hub_kernels.use_kernel_forward_from_hub(func_name)(device_aware)
             return device_aware
 
         return decorator
