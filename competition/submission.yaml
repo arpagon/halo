@@ -13,18 +13,19 @@ description: >-
   Post-trained Qwen/Qwen4-35B-A3B natively inside Halo into a single-forward-pass, calibrated System One
   video temporal event decision model (0 autoregressive decoding tokens). Added HaloTemporalDecisionTrainer
   (halo/trainers/temporal_decision.py), TemporalDecisionTrainingConfig (halo/configs/temporal_decision.py),
-  CLI entrypoint (scripts/training/temporal_decision.py), recipe
-  (examples/sft/qwen4/qwen4-35b-a3b-1gpu-temporal-s1.yaml), and a transformers >= 5.26 compatibility guard in
-  halo/kernels/hub_kernel_dispatch.py. The model pairs surgical language-only PEFT LoRA (r=16 on QSA +
-  GatedDeltaNet; vision tower, router, MoE experts, and PLE frozen) with a 14.7M-parameter multi-layer
-  TemporalDecisionHead tapping layers 23, 31, and 39 and collapsing Qwen4's hc_count=4 hyper-connection
-  streams, regularized every 4 micro-steps by a representation self-anchor (SmoothL1 + cosine against the
-  adapter-disabled base) and calibrated post-hoc on validation. On sealed out-of-distribution TVGBench,
-  token-free 3-seed Hub-reload evaluation improves Event F1@0.5 from 0.0645 to 0.5283 (8.2x; 0.5333 / 8.3x
-  in-training), cuts presence Brier from 0.6167 to 0.1336 (0.1231 in-training), runs in ~176-218 ms vs
-  37,144 ms for Base Thinking (~211x faster), and preserves 38/40 (95.0%, +0.0% drift) on Halo's 40-item
-  General Check.
-base_commit: "70cd62be9e925056afac9b8fa005bb72573079f8"
+  CLI entrypoint (scripts/training/temporal_decision.py), and recipe
+  (examples/sft/qwen4/qwen4-35b-a3b-1gpu-temporal-s1.yaml), running cleanly on Halo 1.3.1's native
+  Qwen4VLProcessor (halo/models/upstream/qwen4_processor.py) with zero extra installs. The model pairs
+  surgical language-only PEFT LoRA (r=16 on QSA + GatedDeltaNet; vision tower, router, MoE experts, and
+  PLE frozen) with a 14.7M-parameter multi-layer TemporalDecisionHead tapping layers 23, 31, and 39 and
+  collapsing Qwen4's hc_count=4 hyper-connection streams, regularized every 4 micro-steps by a
+  representation self-anchor (SmoothL1 + cosine against the adapter-disabled base) and calibrated post-hoc
+  on validation. On sealed out-of-distribution TVGBench verified inside the unmodified official
+  public.ecr.aws/whitecircle/halo:blackwell-1.3.1 image (token-free 3-seed Hub reload), Event F1@0.5
+  improves from 0.0656 to 0.5849 (8.9x; full-288 0.5012 across 3 seeds, std=0.0000), cuts presence Brier
+  from 0.6333 to 0.1219, runs in ~176-219 ms vs 37,144 ms for Base Thinking (~211x faster), and improves
+  Halo's 40-item General Check from 37/40 (92.5%) to 38/40 (95.0%, +2.5%).
+base_commit: "b9da225f323f6deb8153d9db6b7fc401abca8b73"
 
 # ------------------------------------------------------------------------------------------------------------
 # 2. How we run it                                                                              (every track)
@@ -35,36 +36,39 @@ run:
   config: "examples/sft/qwen4/qwen4-35b-a3b-1gpu-temporal-s1.yaml"
   gpus: 1
   hardware: "B200"
-  minutes: 13
+  minutes: 12
 
 # ------------------------------------------------------------------------------------------------------------
 # 3. What you measured                                                                          (every track)
 # ------------------------------------------------------------------------------------------------------------
 
 result:
-  metric: "Event micro F1@0.5 on sealed OOD TVGBench (matched-60, token-free Hub reload)"
+  metric: "Event micro F1@0.5 on sealed OOD TVGBench (matched-60, token-free Hub reload in Halo 1.3.1)"
   unit: "F1@0.5 (0 to 1)"
-  baseline: 0.0645
-  value: 0.5283
+  baseline: 0.0656
+  value: 0.5849
   repeats: 3
   seed: 42
   conditions: >-
-    1x NVIDIA B200 (192 GB), Qwen/Qwen4-35B-A3B rev 849378c8db0d4537b7c6731738147378729d8920,
-    bf16 + SDPA, 1.0 fps uniform frame sampling (max 32 frames, max side 280 px), batch size 1.
-    Token-free judge evaluation (judge_eval_3seed_report.json, 771.1 s on warm NVMe frames) reloads
-    arpagon/qwen4-35b-a3b-temporal-s1 and arpagon/halo-temporal-s1-dataset anonymously across 3 seeds
-    (42, 43, 44; std = 0.0000 on full 288 sealed OOD TVGBench) and compares Base Qwen4 No-Think vs
-    System One on the deterministic stratified matched-60 slice plus Halo's 40-item General Check.
-    Additional verified points from arm4_qwen4_halo_report.json and arm3_qwen4_report.json include
-    the in-training checkpoint, Matched-18 vs Base Thinking (max_new_tokens=768), and zero-shot
-    unedited multi-span QVHighlights-val (matched-40).
+    1x NVIDIA B200 (192 GB), unmodified public.ecr.aws/whitecircle/halo:blackwell-1.3.1 image (transformers
+    5.26.0, zero extra installs, no HF_TOKEN), Qwen/Qwen4-35B-A3B rev
+    849378c8db0d4537b7c6731738147378729d8920, bf16 + SDPA, 1.0 fps uniform frame sampling (max 32 frames,
+    max side 280 px), batch size 1. Token-free judge evaluation (judge_eval_3seed_report.json, 706.0 s)
+    reloads arpagon/qwen4-35b-a3b-temporal-s1 and arpagon/halo-temporal-s1-dataset anonymously across 3
+    seeds (42, 43, 44; std = 0.0000 on full 288 sealed OOD TVGBench) using Halo 1.3.1's native
+    Qwen4VLProcessor (tokenizer-compat) and pre-extracted Apache-2.0 test frames tar (zero ffmpeg needed),
+    comparing Base Qwen4 No-Think vs System One on the deterministic stratified matched-60 slice plus
+    Halo's 40-item General Check. Additional verified points from arm4_qwen4_halo_report.json and
+    arm3_qwen4_report.json include the in-training checkpoint, Matched-18 vs Base Thinking
+    (max_new_tokens=768), and zero-shot unedited multi-span QVHighlights-val (matched-40).
   points:
-    - {label: "TVGBench sealed matched-60 Event F1@0.5 (token-free Hub reload)", baseline: 0.0645, value: 0.5283}
-    - {label: "TVGBench sealed matched-60 Event F1@0.7 (token-free Hub reload)", baseline: 0.0, value: 0.434}
-    - {label: "TVGBench sealed matched-60 Presence Brier lower=better (token-free Hub reload)", baseline: 0.6167, value: 0.1336}
-    - {label: "TVGBench sealed matched-60 Latency p50 ms lower=better (token-free Hub reload)", baseline: 364.41, value: 218.43}
-    - {label: "TVGBench sealed matched-60 Absent Accuracy (base over-abstains, 0.0645 F1)", baseline: 1.0, value: 0.95}
-    - {label: "TVGBench sealed full-288 Event F1@0.5 (Arm 3 frozen head vs Arm 4 3-seed Hub reload)", baseline: 0.3013, value: 0.4806}
+    - {label: "TVGBench sealed matched-60 Event F1@0.5 (Halo 1.3.1 token-free Hub reload)", baseline: 0.0656, value: 0.5849}
+    - {label: "TVGBench sealed matched-60 Event F1@0.3 (Halo 1.3.1 token-free Hub reload)", baseline: 0.0656, value: 0.6604}
+    - {label: "TVGBench sealed matched-60 Event F1@0.7 (Halo 1.3.1 token-free Hub reload)", baseline: 0.0, value: 0.4528}
+    - {label: "TVGBench sealed matched-60 Presence Brier lower=better (Halo 1.3.1 token-free Hub reload)", baseline: 0.6333, value: 0.1219}
+    - {label: "TVGBench sealed matched-60 Latency p50 ms lower=better (Halo 1.3.1 token-free Hub reload)", baseline: 320.75, value: 218.6}
+    - {label: "TVGBench sealed matched-60 Absent Accuracy (base over-abstains, 0.0656 F1)", baseline: 1.0, value: 0.85}
+    - {label: "TVGBench sealed full-288 Event F1@0.5 (Arm 3 frozen head vs Arm 4 Halo 1.3.1 3-seed Hub reload)", baseline: 0.3013, value: 0.5012}
     - {label: "TVGBench sealed full-288 Event F1@0.5 (Arm 3 frozen head vs Arm 4 in-training)", baseline: 0.3013, value: 0.489}
     - {label: "TVGBench sealed matched-60 Event F1@0.5 (in-training Arm 4)", baseline: 0.0645, value: 0.5333}
     - {label: "TVGBench sealed matched-60 Presence Brier lower=better (in-training Arm 4)", baseline: 0.6167, value: 0.1231}
@@ -73,7 +77,7 @@ result:
     - {label: "TVGBench sealed matched-18 Latency p50 ms lower=better vs Base Thinking", baseline: 37144.17, value: 175.55}
     - {label: "QVHighlights-val unedited zero-shot matched-40 Event F1@0.5 vs Base No-Think", baseline: 0.1443, value: 0.2476}
     - {label: "QVHighlights-val unedited zero-shot matched-40 Presence Brier lower=better", baseline: 0.375, value: 0.0297}
-    - {label: "Halo 40-item General Check accuracy (Base vs Tuned, 38/40 both)", baseline: 0.95, value: 0.95}
+    - {label: "Halo 40-item General Check accuracy (Halo 1.3.1 Base 37/40 vs Tuned 38/40)", baseline: 0.925, value: 0.95}
 
 # ------------------------------------------------------------------------------------------------------------
 # 4. Optimization tracks                                                                         (opt-* only)
@@ -127,7 +131,7 @@ final_review: true
 trajectories:
   - "competition/trajectories.tar.gz"
 builds_on:
-  - "White Circle Halo (https://github.com/whitecircle/halo, base_commit 70cd62be9e925056afac9b8fa005bb72573079f8)"
+  - "White Circle Halo (https://github.com/whitecircle/halo, Halo 1.3.1, base_commit b9da225f323f6deb8153d9db6b7fc401abca8b73)"
   - "Qwen/Qwen4-35B-A3B (https://huggingface.co/Qwen/Qwen4-35B-A3B, revision 849378c8db0d4537b7c6731738147378729d8920, Apache-2.0)"
   - "Boshenxx/TimeR1-Dataset & xiaomi-research/Time-R1 annotations (https://huggingface.co/datasets/Boshenxx/TimeR1-Dataset, Apache-2.0)"
   - "HuggingFaceH4/ultrachat_200k (https://huggingface.co/datasets/HuggingFaceH4/ultrachat_200k, MIT, general-capability anchor)"
@@ -144,19 +148,21 @@ agents:
   - {name: "T3 Code (pi)", model: "claude-opus-5-5"}
   - {name: "T3 Code (pi)", model: "gpt-6.1-sol"}
 notes: >-
-  Stayed on Halo 1.3.0 (base_commit 70cd62be9e925056afac9b8fa005bb72573079f8) with a 5-line compatibility
-  guard in halo/kernels/hub_kernel_dispatch.py so Halo imports cleanly under transformers >= 5.26.0 required
-  by Qwen/Qwen4-35B-A3B (qwen4_moe); competition/temporal_s1/patch_halo_image.sh documents the runtime
-  patch for 1.3.0 images. Token-free judge verification (judge_eval_3seed_report.json) runs anonymously
-  against public Hugging Face repos with std = 0.0000 across seeds 42, 43, and 44. Both public Hugging Face
-  Spaces (Writeup + Live Gradio 7 WebRTC) work without sign-in.
+  Rebased/merged onto Halo 1.3.1 (base_commit b9da225f323f6deb8153d9db6b7fc401abca8b73, transformers 5.26.0)
+  and verified end-to-end inside the unmodified official public.ecr.aws/whitecircle/halo:blackwell-1.3.1
+  image with zero pip/apt installs and no HF_TOKEN (judge_eval_3seed_report.json, 706.0 s, std = 0.0000
+  across seeds 42, 43, and 44). Uses Halo 1.3.1's native halo.models.upstream.qwen4_processor (tokenizer-compat;
+  no tiktoken/xgrammar required) and automatically downloads the pre-extracted 48.2 MB Apache-2.0 sealed
+  test frames tar (data/test_frames_fps1.0_max32_s280.tar) from arpagon/halo-temporal-s1-dataset (zero
+  ffmpeg required on minimal judge containers). Both public Hugging Face Spaces (Writeup + Live Gradio 7
+  WebRTC) work without sign-in.
 limitations: >-
   Uniform 1.0 fps sampling capped at 32 frames (max side 280 px) bounds temporal resolution on videos longer
   than ~60 s and on sub-second micro-actions. The single-forward-pass head removes autoregressive chain-of-thought
-  reasoning in exchange for ~176-218 ms calibrated decisions. Training uses 2,660 curated TimeRFT rows
+  reasoning in exchange for ~176-219 ms calibrated decisions. Training uses 2,660 curated TimeRFT rows
   (1,200 single, 260 composed multi, 1,200 hard-negative absent); zero-shot unedited multi-span QVHighlights-val
   F1@0.5 is 0.2476 (1.72x base) with clear headroom on larger unedited multi-event datasets. Running Qwen4
-  (qwen4_moe) requires transformers >= 5.26.0. Scale-to-zero Modal B200 serving incurs a ~45-70 s cold start
-  before serving warm requests in ~160-210 ms.
+  (qwen4_moe) requires Halo 1.3.1 (transformers >= 5.26.0). Scale-to-zero Modal B200 serving incurs a
+  ~45-70 s cold start before serving warm requests in ~160-210 ms.
 extra:
   model: "Qwen/Qwen4-35B-A3B"
