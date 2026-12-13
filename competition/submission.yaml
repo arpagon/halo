@@ -116,7 +116,7 @@ partner:
     Arm 4 two-stage CPU frame extraction + Halo LoRA/TemporalDecisionHead training (~43 min,
     competition/temporal_s1/modal_train_arm4.py), token-free 3-seed judge reproducibility verification
     (~13 min, competition/temporal_s1/modal_verify_judge_eval.py), and deploys the live scale-to-zero
-    1xB200 inference API (https://s-28179--halo-qwen4-temporal-s1.us-east.modal.run,
+    1xB200 inference API (https://arpagon--halo-qwen4-temporal-s1.us-east.modal.run,
     competition/temporal_s1/modal_serve_s1.py) powering both public Hugging Face Spaces (Writeup Explorer
     live re-query + upload, and Gradio 7 native WebRTC live webcam HUD). Also used 1xH100 on Modal briefly
     (~$0.26) for Fish Audio Drama 3 narration synthesis on the launch demo video.
